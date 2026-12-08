@@ -1,0 +1,16 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Archivos laminados / generados (no subir; los de Creality son de Creality)
+*.sl1
+*.cxdlp
+*.cxdlpv4
+pruebas/*.stl

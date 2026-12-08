@@ -1,0 +1,18 @@
+[project]
+name = "halot-mcp"
+version = "0.1.0"
+description = "MCP local para cortar STL con encajes y laminar resina para la Creality Halot-R6 (PrusaSlicer + UVtools)"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "manifold3d>=3.5.5",
+    "mcp>=2.3.0",
+    "numpy>=2.0",
+]
+
+[project.scripts]
+halot-mcp = "halot_mcp.server:main"
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14.0"]
+build-backend = "uv_build"
