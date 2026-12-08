@@ -1,1 +1,1 @@
-"""MCP local para cortar STL con encajes y laminar resina para la Creality Halot-R6."""
+"""Local MCP server: cut STLs with interlocking joints and slice resin prints for the Creality Halot-R6."""

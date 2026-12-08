@@ -8,6 +8,8 @@ dependencies = [
     "manifold3d>=3.5.5",
     "mcp>=2.3.0",
     "numpy>=2.0",
+    "pymeshfix>=0.18.1",
+    "scipy>=1.17.1",
 ]
 
 [project.scripts]

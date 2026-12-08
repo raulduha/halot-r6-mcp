@@ -1,157 +1,165 @@
 # halot-r6-mcp
 
-> **English summary:** MCP server that lets Claude (or any MCP client) cut STL models into interlocking parts and slice them for the **Creality Halot-R6** resin printer **on Linux**, where Creality's HALOT BOX slicer doesn't exist. It uses PrusaSlicer (supports + slicing) and UVtools (conversion to `.cxdlpv4`). The output was compared layer by layer against a file made by HALOT BOX. Experimental: read the safety notes before printing.
+**Slice resin prints for the Creality Halot-R6 on Linux, and split big models into interlocking parts, by asking Claude (or any MCP client).**
+
+Creality's own slicer, HALOT BOX, only exists for Windows and macOS. This project does the same job on Linux with open-source tools and exposes it as an [MCP](https://modelcontextprotocol.io) server, so you can say things like:
+
+> "Split this figure into 4 parts as big as possible, with pegs, and slice them for the Halot."
+
+and get `.cxdlpv4` files ready to copy to the printer's USB stick.
+
+> ⚠️ **Experimental.** The `.cxdlpv4` output was compared layer by layer against a file made by HALOT BOX, and it matches. Still, **watch your first print with a hand on the STOP button.** See [Safety](#safety).
 
 ---
 
-## ¿Qué es esto?
+## What it does
 
-La **Creality Halot-R6** es una impresora 3D de resina. Para imprimir, necesita que el modelo 3D (`.stl`) se transforme en un archivo de capas en su formato propio, **`.cxdlpv4`**. El programa oficial que hace eso, **HALOT BOX**, solo existe para Windows y Mac.
-
-Este proyecto hace ese trabajo **en Linux, con herramientas libres**, y lo expone como un **servidor MCP**. Así puedes pedirle a Claude cosas como:
-
-> "Corta este STL en dos con pasadores y lamínalo para la Halot."
-
-y recibir un `.cxdlpv4` listo para copiar al pendrive.
-
-### Qué hace
-
-| Herramienta | Qué hace |
+| Tool | What it does |
 |---|---|
-| `info_stl` | Mide el modelo y dice si cabe en la cama de la R6 (82,6 × 130,6 × 160 mm). |
-| `cortar` | Corta un STL en dos con un plano y le agrega **encajes**: tarugos (macho/hembra) o pasadores sueltos, con holgura pensada para resina. Pone un encaje por cada isla del corte (por ejemplo, uno en cada pierna de una figura). |
-| `laminar` | STL → `.cxdlpv4`: soportes automáticos, capas y parámetros de máquina de la R6. |
-| `revisar` | Chequea el archivo **antes de imprimir** y bloquea los peligrosos (ver *Seguridad*). |
-| `propiedades` | Muestra los parámetros de cualquier archivo laminado. |
+| `stl_info` | Size, triangle count, holes in the mesh, and whether it fits the R6 build volume. |
+| `repair` | Closes holes and fixes broken meshes (common in downloaded models). Required before cutting. |
+| `plan_cuts` | Finds where to cut a model into N parts so it can be printed **as large as possible**, with every part fitting the printer. |
+| `split` | Scales the model and makes all the planned cuts, adding **joints** (pegs or dowels) so the parts line up and hold together. Each part is rotated to fit the bed. |
+| `cut_once` | A single manual cut at a position you choose, with joints. |
+| `slice` | STL → `.cxdlpv4`: auto supports, layers, and the R6 machine settings. |
+| `check` | Safety check of a sliced file before printing. Blocks dangerous files. |
+| `properties` | Shows the settings stored in any sliced file. |
 
-### Cómo funciona
+### How it works
 
 ```
-STL ──cortar──▶ piezas con encajes ──PrusaSlicer──▶ .sl1 ──UVtools──▶ .cxdlpv4 ──revisar──▶ pendrive
+STL ─repair─▶ closed mesh ─plan_cuts/split─▶ parts with joints ─PrusaSlicer─▶ .sl1 ─UVtools─▶ .cxdlpv4 ─check─▶ USB stick
 ```
 
-- **[manifold3d](https://github.com/elalish/manifold)**: cortes y encajes (geometría sólida, rápida y liviana).
-- **[PrusaSlicer](https://github.com/prusa3d/PrusaSlicer)**, por línea de comandos y sin abrir ventanas: soportes automáticos y laminado a `.sl1`.
-- **[UVtools](https://github.com/sn4k3/UVtools)**, por línea de comandos: convierte `.sl1` a `.cxdlpv4` (formato v4, modelo `R004`) y detecta problemas.
+- **[manifold3d](https://github.com/elalish/manifold)**: fast, robust solid geometry for cuts and joints.
+- **[MeshFix](https://github.com/pyvista/pymeshfix)**: closes holes in broken meshes.
+- **[PrusaSlicer](https://github.com/prusa3d/PrusaSlicer)**, headless command line: auto supports and slicing to `.sl1`.
+- **[UVtools](https://github.com/sn4k3/UVtools)**, command line: converts `.sl1` to `.cxdlpv4` (header v4, machine `R004`) and detects issues.
+
+### Joints
+
+- **peg**: a tapered peg sticks out of one part and fits a hole in the other.
+- **dowel**: holes in both parts plus a separate pin you print. This is stronger in resin.
+
+Each cut gets one joint per "island" of the cut surface (for example one per leg). A joint is skipped where it would break through a thin wall. The default clearance is 0.1 mm per side; use 0.15 mm if your parts come out too tight.
 
 ---
 
-## Instalación (Linux)
+## Install (Linux)
 
-### 1. Programas externos
+### 1. External programs
 
-**PrusaSlicer** (Arch Linux):
+**PrusaSlicer** (Arch Linux; use your distro's package manager or Flatpak elsewhere):
 ```bash
 sudo pacman -S prusa-slicer
 ```
-En otras distros, instálalo desde su gestor de paquetes o Flatpak.
 
-**UVtools** (versión portable, sin instalar nada en el sistema):
+**UVtools**, portable version with no system install:
 ```bash
 mkdir -p ~/.local/opt/uvtools && cd ~/.local/opt/uvtools
 curl -LO https://github.com/sn4k3/UVtools/releases/download/v7.2.0/UVtools_linux-x64_v7.2.0.zip
 unzip UVtools_linux-x64_v7.2.0.zip && chmod +x UVtoolsCmd
 ```
 
-### 2. Este proyecto
+### 2. This project
 
-Necesitas [uv](https://docs.astral.sh/uv/):
+Requires [uv](https://docs.astral.sh/uv/):
 ```bash
 git clone https://github.com/raulduha/halot-r6-mcp.git
 cd halot-r6-mcp
 uv sync
 ```
 
-### 3. Conectarlo a Claude Code
+### 3. Connect it to Claude Code
 
 ```bash
 claude mcp add halot-r6 --scope user \
   -e HALOT_UVTOOLSCMD=$HOME/.local/opt/uvtools/UVtoolsCmd \
-  -e HALOT_REFERENCIA=/ruta/a/un/archivo/de/fabrica.cxdlpv4 \
+  -e HALOT_REFERENCE=/path/to/your/factory-sample.cxdlpv4 \
   -- $PWD/.venv/bin/halot-mcp
 ```
 
-Para Claude Desktop u otro cliente MCP, el comando del servidor es `.venv/bin/halot-mcp` (stdio).
+For Claude Desktop or any other MCP client, the server command is `.venv/bin/halot-mcp` (stdio).
 
-### Variables de entorno
+### Environment variables
 
-| Variable | Para qué | ¿Obligatoria? |
+| Variable | Purpose | Required? |
 |---|---|---|
-| `HALOT_UVTOOLSCMD` | Ruta a `UVtoolsCmd` si no está en el `PATH` | Si no está en el `PATH` ni en `~/.local/opt/uvtools` |
-| `HALOT_PRUSASLICER` | Ruta a `prusa-slicer` si no está en el `PATH` | No |
-| `HALOT_REFERENCIA` | Un `.cxdlpv4` **de tu propia R6** (por ejemplo, el de muestra que viene en su pendrive). `revisar` compara contra él el formato, el modelo y la resolución. | No, pero se recomienda |
+| `HALOT_UVTOOLSCMD` | Path to `UVtoolsCmd` | Only if it is not on `PATH` or in `~/.local/opt/uvtools` |
+| `HALOT_PRUSASLICER` | Path to `prusa-slicer` | Only if it is not on `PATH` |
+| `HALOT_REFERENCE` | A `.cxdlpv4` **from your own R6**, such as the sample file on the USB stick it shipped with. `check` compares format, model and resolution against it. | No, but recommended |
 
-> Los archivos de muestra de Creality **no** vienen en este repo (son de Creality). Usa el de tu propio pendrive.
+> Creality's sample files are **not** included in this repo; they belong to Creality. Use the one from your own USB stick.
 
 ---
 
-## Uso
+## Usage
 
-Con el MCP conectado, pídeselo a Claude en lenguaje normal:
+With the server connected, just ask in plain language:
 
-- "¿Cabe `figura.stl` en la Halot?"
-- "Córtalo a la mitad en Z con tarugos de 4 mm."
-- "Córtalo por las piernas con pasadores y lamina las dos piezas."
-- "Lamina `pieza.stl` con exposición de 2,5 s."
+- "Does `figure.stl` fit the Halot?"
+- "Repair it and split it into 4 parts as big as possible, with dowels."
+- "Cut it in half at Z = 60 mm with 4 mm pegs."
+- "Slice `part_a.stl` with 2.5 s exposure."
 
-### Parámetros por defecto
+### Default print settings
 
-Son los del archivo de muestra de fábrica de la R6. **Ajusta la exposición a tu resina**: cada resina es distinta.
+These come from the R6 factory sample file. **Tune the exposure for your resin**; every resin is different.
 
-| Parámetro | Valor |
+| Setting | Value |
 |---|---|
-| Altura de capa | 0,05 mm |
-| Exposición / exposición base | 3 s / 40 s |
-| Capas base | 2 |
-| Elevación | 5 mm a 120 mm/min |
-| Espera con la luz apagada | 4 s |
-| Holgura de los encajes | 0,1 mm por lado (sube a 0,15 si quedan apretados) |
+| Layer height | 0.05 mm |
+| Exposure / bottom exposure | 3 s / 40 s |
+| Bottom layers | 2 |
+| Lift | 5 mm at 120 mm/min |
+| Light-off delay | 4 s |
 
 ---
 
-## Seguridad: léelo antes de imprimir
+## Safety
 
-- **Es experimental.** El formato `.cxdlpv4` no tiene documentación oficial. Los archivos se compararon capa por capa contra uno de HALOT BOX: la orientación, el espejo y la escala coinciden, y las diferencias son de 1–2 px en los bordes. Aun así, **la primera impresión hazla mirando, con la mano en el botón de parada**.
-- **`revisar` bloquea los archivos peligrosos**: altura de capa ≤ 0 (en una R6 eso hizo chocar la plataforma: [UVtools #1095](https://github.com/sn4k3/UVtools/issues/1095)), alturas de capa irregulares, modelo distinto de `R004`, resolución distinta de 1620×2560 o elevación en 0. Si dice `"ok": false`, **no imprimas**.
-- **Piezas huecas**: `hueco=true` vacía la pieza pero **no agrega agujeros de drenaje**. Sin drenaje queda resina atrapada y hay efecto ventosa. Úsalo solo si agregas los agujeros.
-- Sin garantía de ningún tipo (ver [LICENSE](LICENSE)).
+- **`check` blocks dangerous files.** It rejects a layer height ≤ 0 (on an R6 that made the build plate crash: [UVtools #1095](https://github.com/sn4k3/UVtools/issues/1095)), irregular layer heights, a machine model other than `R004`, a resolution other than 1620×2560, and a lift of 0. If it says `"ok": false`, **do not print**.
+- **Watch the first print.** The format is undocumented. The output matches HALOT BOX layer by layer, but you are the last safety check.
+- **Hollow parts**: `hollow=true` hollows the part but does **not** add drain holes. Without them, resin gets trapped and suction cups form.
+- No warranty of any kind (see [LICENSE](LICENSE)).
 
-### Pieza de prueba
+### Test piece
 
-`pruebas/generar_prueba.py` crea un bloque de 20 × 20 mm cortado en dos, con un tarugo y una **"F" en relieve** arriba. Sirve para comprobar de una vez:
+`examples/make_test_piece.py` builds a 20 × 20 mm block cut in two, with a peg and a raised **"F"** on top. One print checks:
 
-1. **Espejo**: con el bloque armado y apoyado, la F tiene que leerse derecha.
-2. **Encaje**: el tarugo debe entrar firme pero sin forzar.
-3. **Exposición**: detalles sin quemar ni faltantes.
+1. **Mirroring**: with the block assembled and standing, the F must read correctly.
+2. **Joint fit**: the peg should go in snugly without forcing.
+3. **Exposure**: details neither burnt nor missing.
 
 ```bash
-uv run python pruebas/generar_prueba.py   # genera pruebas/prueba_F.cxdlpv4
+uv run python examples/make_test_piece.py   # writes examples/test_F.cxdlpv4
 ```
 
 ---
 
-## Detalles técnicos (para quien quiera adaptarlo)
+## Technical notes (for porting to other printers)
 
-- **Perfil de la R6 para PrusaSlicer**: `display_orientation = landscape` y `display_mirror_x = 1`, con 1620×2560 px sobre 82,62×130,56 mm. Con `portrait` las capas salen rotadas; lo detectó la comparación contra HALOT BOX.
-- **UVtools 7.2, por línea de comandos**: `set-properties` no puede guardar `.cxdlpv4` ni `.sl1` ("partial decoded"). Por eso:
-  - La elevación, las velocidades y las esperas viajan en `printer_notes`, entre `START_CUSTOM_VALUES` y `END_CUSTOM_VALUES`, que UVtools lee al convertir.
-  - Las capas base (`numFade`) y el modelo (`printer_settings_id` = `R004`) se corrigen dentro del zip `.sl1` antes de convertir, porque PrusaSlicer ignora `faded_layers` por línea de comandos.
-- Probado con: PrusaSlicer 2.9.6, UVtools 7.2.0, archivo de fábrica de la R6 con cabecera v4 / `R004`.
+- **PrusaSlicer profile for the R6**: `display_orientation = landscape` and `display_mirror_x = 1`, with 1620×2560 px over 82.62×130.56 mm. `portrait` produces rotated layers; the comparison against HALOT BOX caught it. Overlap with HALOT BOX is 83–99 % per layer, and the differences are 1–2 px of edge rasterisation.
+- **UVtools 7.2 CLI quirks**: `set-properties` cannot save `.cxdlpv4` or `.sl1` files ("partial decoded"). Instead:
+  - Lift, speeds and delays travel in `printer_notes` between `START_CUSTOM_VALUES` and `END_CUSTOM_VALUES`, which UVtools reads when converting.
+  - Bottom layers (`numFade`) and the machine model (`printer_settings_id = R004`) are patched inside the `.sl1` zip before conversion, because the PrusaSlicer CLI ignores `faded_layers`.
+- **Cut planning**: a guillotine search over axis-aligned cuts on a sampled point cloud, maximising the smallest per-part scale factor that still fits the bed. It allows for 7 mm of support height and keeps a 2 % safety margin.
+- Tested with PrusaSlicer 2.9.6, UVtools 7.2.0, and an R6 factory file with header v4 / `R004`.
 
-### Estructura
+### Layout
 
 ```
 src/halot_mcp/
-├── server.py     # herramientas MCP
-├── corte.py      # cortes y encajes (manifold3d)
-├── laminado.py   # PrusaSlicer → UVtools → .cxdlpv4, y revisión de seguridad
-└── stl.py        # lectura y escritura de STL
-pruebas/
-└── generar_prueba.py
+├── server.py    # MCP tools
+├── cut.py       # cuts, joints, cut planning (manifold3d)
+├── slicing.py   # PrusaSlicer → UVtools → .cxdlpv4, safety check
+└── mesh.py      # STL I/O and repair
+examples/
+└── make_test_piece.py
 ```
 
-## Licencia
+## License
 
-MIT. PrusaSlicer y UVtools (AGPL) se usan como programas externos y no vienen incluidos.
+MIT. PrusaSlicer and UVtools (AGPL) are run as external programs and are not bundled.
 
-No tiene relación con Creality, Prusa Research ni UVtools. "Halot" es marca de Creality.
+Not affiliated with Creality, Prusa Research or UVtools. "Halot" is a trademark of Creality.

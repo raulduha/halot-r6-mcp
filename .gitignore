@@ -13,4 +13,4 @@ wheels/
 *.sl1
 *.cxdlp
 *.cxdlpv4
-pruebas/*.stl
+examples/*.stl
